@@ -1775,7 +1775,7 @@ public class ChatActivity extends BaseFragment implements
     private final static int hide_title = 102;
 
     private final static int delete_history = 101;
-    private final static int go_to_mark = 1000;
+    private final static int go_to_mark = 103;
 
     private final static int attach_photo = 0;
     private final static int attach_gallery = 1;
@@ -4463,9 +4463,7 @@ public class ChatActivity extends BaseFragment implements
                 } else if (id == 889) {
                     sendDebugRichMessage();
                 } else if (id == go_to_mark) {
-                    SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("rssconfig", Activity.MODE_PRIVATE);
-
-                    jumpToMark(preferences.getInt("bookmark", 1));
+                    jumpToMark(DialogConfig.getMessageMark(currentAccount, dialog_id, getTopicId()));
                 }
             }
         });
@@ -4888,7 +4886,7 @@ public class ChatActivity extends BaseFragment implements
                 feeItemGap.setVisibility(View.GONE);
                 feeItemText.setVisibility(View.GONE);
             }
-            headerItem.lazilyAddSubItem(go_to_mark, R.drawable.msg_help, "go_to_mark");
+            headerItem.lazilyAddSubItem(go_to_mark, R.drawable.menu_browser_bookmarks, LocaleController.getString(R.string.GoToMark));
         } else if (chatMode == MODE_EDIT_BUSINESS_LINK) {
             headerItem = menu.addItem(chat_menu_options, otherIcon);
             updateTopicsPanelItem();
@@ -36642,17 +36640,31 @@ public class ChatActivity extends BaseFragment implements
                 break;
             }
             case OPTION_MARK: {
-                SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("rssconfig", Activity.MODE_PRIVATE);
-                SharedPreferences.Editor editor = preferences.edit();
-                MessageObject message = selectedObject;
-                editor.putInt("bookmark", message.messageOwner.id);
-                editor.commit();
+                if (selectedObject == null || selectedObject.getId() <= 0) {
+                    break;
+                }
+                int messageId = selectedObject.getId();
+                int currentMark = DialogConfig.getMessageMark(currentAccount, dialog_id, getTopicId());
+                if (currentMark == messageId) {
+                    DialogConfig.setMessageMark(currentAccount, dialog_id, getTopicId(), 0);
+                    BulletinFactory.of(this).createSimpleBulletin(R.raw.info, LocaleController.getString(R.string.MessageMarkRemoved)).show();
+                } else {
+                    DialogConfig.setMessageMark(currentAccount, dialog_id, getTopicId(), messageId);
+                    BulletinFactory.of(this).createSimpleBulletin(R.raw.saved_messages, LocaleController.getString(R.string.MessageMarked)).show();
+                }
                 break;
             }
             case OPTION_FAV: {
-                MessageObject message = selectedObject;
-                xyz.nextalone.nnngram.ui.ShareAlert shareAlert = xyz.nextalone.nnngram.ui.ShareAlert.createShareAlert(getParentActivity(), message, null, false, null, true);
-                shareAlert.show();
+                if (selectedObject == null) {
+                    break;
+                }
+                ArrayList<MessageObject> messagesToFav = new ArrayList<>();
+                if (selectedObjectGroup != null && !selectedObjectGroup.messages.isEmpty()) {
+                    messagesToFav.addAll(selectedObjectGroup.messages);
+                } else {
+                    messagesToFav.add(selectedObject);
+                }
+                showFavoriteShareAlert(messagesToFav, null);
                 break;
             }
             case OPTION_FACT_CHECK: {
@@ -46708,10 +46720,44 @@ public class ChatActivity extends BaseFragment implements
     }
 
     public void jumpToMark(int messageId) {
-        if (messages.isEmpty()) {
+        if (messageId <= 0) {
+            BulletinFactory.of(this).createSimpleBulletin(R.raw.info, LocaleController.getString(R.string.NoMarkInChat)).show();
             return;
         }
-        scrollToMessageId(messageId, 0, false, 0, true, 0);
+        scrollToMessageId(messageId, 0, true, 0, true, 0);
+    }
+
+    private void showFavoriteShareAlert(ArrayList<MessageObject> messagesToFav, String textToFav) {
+        if (getParentActivity() == null) {
+            return;
+        }
+        xyz.nextalone.nnngram.ui.ShareAlert shareAlert = new xyz.nextalone.nnngram.ui.ShareAlert(
+                getContext(), ChatActivity.this, messagesToFav, textToFav, false, null, false, themeDelegate
+        ) {
+            @Override
+            public void dismissInternal() {
+                AndroidUtilities.requestAdjustResize(getParentActivity(), classGuid);
+                super.dismissInternal();
+                if (chatActivityEnterView != null && chatActivityEnterView.getVisibility() == View.VISIBLE && fragmentView != null) {
+                    fragmentView.requestLayout();
+                }
+            }
+
+            @Override
+            protected void onSend(LongSparseArray<TLRPC.Dialog> dids, int count, TLRPC.TL_forumTopic topic, boolean showToast) {
+                if (!showToast) {
+                    return;
+                }
+                BulletinFactory.of(ChatActivity.this)
+                        .createSimpleBulletin(R.raw.saved_messages, LocaleController.getString(R.string.FavoritedMessage))
+                        .show();
+            }
+        };
+        showDialog(shareAlert);
+        AndroidUtilities.setAdjustResizeToNothing(getParentActivity(), classGuid);
+        if (fragmentView != null) {
+            fragmentView.requestLayout();
+        }
     }
 
     private class RecyclerListViewInternal extends RecyclerListView implements StoriesListPlaceProvider.ClippedView {
@@ -47057,19 +47103,30 @@ public class ChatActivity extends BaseFragment implements
             });
         }
 
-        options.add( R.drawable.msg_copy, "Share", () -> {
-            Intent shareIntent = new Intent(Intent.ACTION_SEND);
-            shareIntent.setType("text/plain");
-            shareIntent.putExtra(Intent.EXTRA_TEXT, str);
-            Intent chooserIntent = Intent.createChooser(shareIntent, LocaleController.getString("ShareFile", R.string.ShareFile));
-            chooserIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            ApplicationLoader.applicationContext.startActivity(chooserIntent);
-        });
+        if (!TextUtils.isEmpty(str)) {
+            final String shareText = isMail && str.startsWith("mailto:") ? str.substring("mailto:".length()) : str;
+            options.add(R.drawable.msg_share, LocaleController.getString(R.string.LinkActionShare), () -> {
+                try {
+                    Intent shareIntent = new Intent(Intent.ACTION_SEND);
+                    shareIntent.setType("text/plain");
+                    shareIntent.putExtra(Intent.EXTRA_TEXT, shareText);
+                    Intent chooserIntent = Intent.createChooser(shareIntent, LocaleController.getString(R.string.LinkActionShare));
+                    Activity parentActivity = getParentActivity();
+                    if (parentActivity != null) {
+                        parentActivity.startActivity(chooserIntent);
+                    } else {
+                        chooserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        ApplicationLoader.applicationContext.startActivity(chooserIntent);
+                    }
+                } catch (Exception e) {
+                    FileLog.e(e);
+                }
+            });
 
-        options.add( R.drawable.msg_copy, "Favorite", () -> {
-                xyz.nextalone.nnngram.ui.ShareAlert shareAlert = xyz.nextalone.nnngram.ui.ShareAlert.createShareAlert(getParentActivity(), null, str, false, null, true);
-                shareAlert.show();
-        });
+            options.add(R.drawable.msg_fave, LocaleController.getString(R.string.FavoriteMessage), () -> {
+                showFavoriteShareAlert(null, shareText);
+            });
+        }
 
         dialog.setItemOptions(options);
         if (str != null && str.startsWith("mailto:")) {
@@ -48888,15 +48945,16 @@ public class ChatActivity extends BaseFragment implements
                     options.add(OPTION_DELETE);
                     icons.add(deleteIconRes);
                 }
-                if (selectedObject != null && selectedObject.contentType == 0) {
-                    items.add("Mark");
+                if (selectedObject != null && selectedObject.contentType == 0 && selectedObject.getId() > 0) {
+                    boolean isMarked = DialogConfig.getMessageMark(currentAccount, dialog_id, getTopicId()) == selectedObject.getId();
+                    items.add(LocaleController.getString(isMarked ? R.string.UnmarkMessage : R.string.MarkMessage));
                     options.add(OPTION_MARK);
-                    icons.add(R.drawable.msg_archive);
+                    icons.add(R.drawable.menu_browser_bookmarks);
                 }
                 if (selectedObject != null && selectedObject.contentType == 0) {
-                    items.add("Favorite");
+                    items.add(LocaleController.getString(R.string.FavoriteMessage));
                     options.add(OPTION_FAV);
-                    icons.add(R.drawable.msg_shareout);
+                    icons.add(R.drawable.msg_fave);
                 }
             } else {
                 if ((allowChatActions || isEphemeralFromBot) && (primaryMessage == null || !primaryMessage.isWelcomeMessage()) && !isInsideContainer && chatMode != MODE_WELCOME_MESSAGES) {

@@ -532,4 +532,12 @@
     <string name="starsReactionPremiumRequired">Requires Telegram Premium</string>
     <string name="confirmSendStarsReactionOne">Send 1 Star reaction?</string>
     <string name="confirmSendStarsReactionMany">Send %1$d Stars reaction?</string>
+    <string name="MarkMessage">Mark</string>
+    <string name="UnmarkMessage">Unmark</string>
+    <string name="GoToMark">Go to Mark</string>
+    <string name="MessageMarked">Message marked</string>
+    <string name="MessageMarkRemoved">Mark removed</string>
+    <string name="NoMarkInChat">No marked message in this chat</string>
+    <string name="FavoriteMessage">Favorite</string>
+    <string name="FavoritedMessage">Added to Favorites</string>
 </resources>

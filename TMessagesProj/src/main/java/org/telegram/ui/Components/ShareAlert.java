@@ -2431,6 +2431,18 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
             }
         }
 
+        String customComment = frameLayout2.getTag() != null && commentTextView != null && commentTextView.getText() != null
+                ? commentTextView.getText().toString()
+                : "";
+        int customTab = switchView != null ? switchView.currentTab : 0;
+        if (onCustomSend(customComment, sendingText[customTab], withSound, scheduleDate)) {
+            if (delegate != null) {
+                delegate.didShare();
+            }
+            dismiss();
+            return;
+        }
+
         CharSequence[] text = new CharSequence[] { commentTextView.getText() };
         ArrayList<TLRPC.MessageEntity> entities = MediaDataController.getInstance(currentAccount).getEntities(text, true);
         final int video_timestamp;
@@ -2626,6 +2638,14 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
         return false;
     }
 
+    protected boolean fetchCustomDialogs(ArrayList<TLRPC.Dialog> dialogs, LongSparseArray<TLRPC.Dialog> dialogsMap) {
+        return false;
+    }
+
+    protected boolean onCustomSend(String comment, String textToSend, boolean withSound, int scheduleDate) {
+        return false;
+    }
+
     private int getCurrentTop() {
         if (gridView.getChildCount() != 0) {
             View child = gridView.getChildAt(0);
@@ -2805,6 +2825,10 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
     }
 
     private boolean showCommentTextView(final boolean show) {
+        return showCommentTextView(show, true);
+    }
+
+    private boolean showCommentTextView(final boolean show, final boolean animated) {
         if (show == (frameLayout2.getTag() != null)) {
             return false;
         }
@@ -2816,6 +2840,34 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
             AndroidUtilities.hideKeyboard(commentTextView.getEditText());
         }
         commentTextView.hidePopup(true);
+        if (pickerBottom != null) {
+            ViewCompat.setImportantForAccessibility(pickerBottom, show ? ViewCompat.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : ViewCompat.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        }
+        if (sharesCountLayout != null) {
+            ViewCompat.setImportantForAccessibility(sharesCountLayout, show ? ViewCompat.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : ViewCompat.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        }
+        if (!animated) {
+            frameLayout2.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
+            frameLayout2.setAlpha(show ? 1.0f : 0.0f);
+            if (timestampFrameLayout != null && pickerBottom == null) {
+                timestampFrameLayout.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
+                timestampFrameLayout.setAlpha(show ? 1.0f : 0.0f);
+            }
+            writeButtonContainer.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
+            writeButtonContainer.setScaleX(show ? 1.0f : 0.2f);
+            writeButtonContainer.setScaleY(show ? 1.0f : 0.2f);
+            writeButtonContainer.setAlpha(show ? 1.0f : 0.0f);
+            if (pickerBottom == null || pickerBottom.getVisibility() != View.VISIBLE) {
+                shadow[1].setAlpha(show ? 1.0f : 0.0f);
+            }
+            if (pickerBottom != null) {
+                pickerBottom.setVisibility(show ? View.INVISIBLE : View.VISIBLE);
+            }
+            if (pickerBottomLayout != null) {
+                pickerBottomLayout.setTranslationY(darkTheme ? (show ? dp(timestampLayout != null ? 5 : 16) : 0.0f) : 0);
+            }
+            return true;
+        }
         if (show) {
             frameLayout2.setVisibility(View.VISIBLE);
             if (timestampFrameLayout != null && pickerBottom == null) {
@@ -2826,12 +2878,6 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
             if (pickerBottom != null) {
                 pickerBottom.setVisibility(View.VISIBLE);
             }
-        }
-        if (pickerBottom != null) {
-            ViewCompat.setImportantForAccessibility(pickerBottom, show ? ViewCompat.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : ViewCompat.IMPORTANT_FOR_ACCESSIBILITY_YES);
-        }
-        if (sharesCountLayout != null) {
-            ViewCompat.setImportantForAccessibility(sharesCountLayout, show ? ViewCompat.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : ViewCompat.IMPORTANT_FOR_ACCESSIBILITY_YES);
         }
         animatorSet = new AnimatorSet();
         ArrayList<Animator> animators = new ArrayList<>();
@@ -2882,9 +2928,31 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
         return true;
     }
 
+    protected void selectInitialDialog(long dialogId) {
+        TLRPC.Dialog dialog = listAdapter != null ? listAdapter.dialogsMap.get(dialogId) : null;
+        if (dialog == null) {
+            dialog = MessagesController.getInstance(currentAccount).dialogs_dict.get(dialogId);
+            if (dialog == null) {
+                dialog = new TLRPC.TL_dialog();
+                dialog.id = dialogId;
+            }
+        }
+        selectedDialogs.put(dialogId, dialog);
+        updateSelectedCount(0);
+        if (listAdapter != null) {
+            listAdapter.notifyDataSetChanged();
+        }
+    }
+
+    protected void openCommentKeyboard() {
+        if (commentTextView != null && !isDismissed()) {
+            commentTextView.openKeyboard();
+        }
+    }
+
     public void updateSelectedCount(int animated) {
         if (selectedDialogs.size() == 0) {
-            showCommentTextView(false);
+            showCommentTextView(false, animated != 0);
         } else {
             int messagesCount = sendingMessageObjects == null ? 1 : sendingMessageObjects.size();
             if (frameLayout2.getTag() != null && commentTextView.length() > 0) {
@@ -2901,7 +2969,7 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
             }
             writeButton.setCount(Math.max(1, selectedDialogs.size()), animated != 0);
             writeButton.setStarsPrice(price, messagesCount, animated != 0);
-            showCommentTextView(true);
+            showCommentTextView(true, animated != 0);
 
             commentTextView.setPadding(0, 0, Math.max(dp(84), writeButton.width()), 0);
         }
@@ -2936,6 +3004,10 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
         public void fetchDialogs() {
             dialogs.clear();
             dialogsMap.clear();
+            if (fetchCustomDialogs(dialogs, dialogsMap)) {
+                notifyDataSetChanged();
+                return;
+            }
             long selfUserId = UserConfig.getInstance(currentAccount).clientUserId;
             if (includeStory) {
                 MyStoryDialog d = new MyStoryDialog();

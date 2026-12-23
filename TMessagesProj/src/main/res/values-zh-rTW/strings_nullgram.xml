@@ -539,4 +539,12 @@
     <string name="starsReactionPremiumRequired">需要 Telegram Premium</string>
     <string name="confirmSendStarsReactionOne">確定傳送 1 個 Star 表情回應嗎？</string>
     <string name="confirmSendStarsReactionMany">確定傳送 %1$d 個 Star 表情回應嗎？</string>
+    <string name="MarkMessage">標記</string>
+    <string name="UnmarkMessage">取消標記</string>
+    <string name="GoToMark">跳轉到標記</string>
+    <string name="MessageMarked">已標記訊息</string>
+    <string name="MessageMarkRemoved">已取消標記</string>
+    <string name="NoMarkInChat">目前對話沒有標記訊息</string>
+    <string name="FavoriteMessage">收藏</string>
+    <string name="FavoritedMessage">已新增至收藏</string>
 </resources>

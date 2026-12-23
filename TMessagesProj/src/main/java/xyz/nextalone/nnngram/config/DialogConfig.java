@@ -28,6 +28,29 @@ import xyz.nextalone.nnngram.helpers.TranslateHelper;
 
 public class DialogConfig {
     private static final SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("dialogconfig", Context.MODE_PRIVATE);
+    private static final SharedPreferences markPreferences = ApplicationLoader.applicationContext.getSharedPreferences("rssconfig", Context.MODE_PRIVATE);
+
+    private static String getMessageMarkKey(int account, long dialogId, long topicId) {
+        if (topicId != 0) {
+            return "bookmark_" + account + "_" + dialogId + "_" + topicId;
+        }
+        return "bookmark_" + account + "_" + dialogId;
+    }
+
+    public static int getMessageMark(int account, long dialogId, long topicId) {
+        return markPreferences.getInt(getMessageMarkKey(account, dialogId, topicId), 0);
+    }
+
+    public static void setMessageMark(int account, long dialogId, long topicId, int messageId) {
+        SharedPreferences.Editor editor = markPreferences.edit();
+        String key = getMessageMarkKey(account, dialogId, topicId);
+        if (messageId > 0) {
+            editor.putInt(key, messageId);
+        } else {
+            editor.remove(key);
+        }
+        editor.apply();
+    }
 
     public static boolean isAutoTranslateEnable(long dialogId, long topicId) {
         migrateLegacyPositiveChatKey(dialogId, topicId);
